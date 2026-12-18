@@ -1,0 +1,5 @@
+.evidence/
+.env
+bin/*
+!bin/tla2tools-1.7.4.jar
+tmp/

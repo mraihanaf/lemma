@@ -1,0 +1,8 @@
+-- name: Create__Entity__ :one
+INSERT INTO __name__ (name) VALUES (@name) RETURNING *;
+
+-- name: Get__Entity__ :one
+SELECT * FROM __name__ WHERE id = @id;
+
+-- name: Delete__Entity__ :execrows
+DELETE FROM __name__ WHERE id = @id;

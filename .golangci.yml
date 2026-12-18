@@ -1,0 +1,159 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - exhaustive
+    - exhaustruct_v5
+    - forcetypeassert
+    - gosec
+    - wrapcheck
+    - errorlint
+    - depguard
+    - revive
+    - gocritic
+    - forbidigo
+    - godox
+    - nolintlint
+    - gochecknoinits
+    - gochecknoglobals
+    - sloglint
+    - containedctx
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: false
+    exhaustruct_v5:
+      explicit-mode: true
+      enforce-patterns:
+        - ^github\.com/raipod/lemma/internal/platform/httpx\.Op$
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/raipod/lemma/*
+        - github.com/danielgtaylor/huma/v2
+        - log/slog
+    godox:
+      keywords: [TODO, FIXME, HACK, XXX, WORKAROUND]
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^panic$
+          msg: "return an error instead; only package main may exit the process"
+        - pattern: ^huma\.Register$
+          pkg: ^github\.com/danielgtaylor/huma/v2$
+          msg: "use httpx.Register(api, log, httpx.Op{...}, fn): it maps errors and declares statuses from Op.Errors"
+        - pattern: ^time\.Sleep$
+          pkg: ^time$
+          msg: "do not sleep to wait for something: in tests poll the condition with a deadline, in code select on ctx.Done() or a ticker"
+        - pattern: ^context\.(Background|TODO)$
+          pkg: ^context$
+          msg: "accept ctx as the first parameter (tests: t.Context(); cleanup: context.WithoutCancel(t.Context()))"
+        - pattern: ^os\.(Getenv|LookupEnv|Setenv|Environ)$
+          pkg: ^os$
+          msg: "add a field with an env tag to app.Config and pass the value in"
+        - pattern: ^fmt\.Print(f|ln)?$
+          pkg: ^fmt$
+          msg: "log with slog's *Context methods (InfoContext, WarnContext, ...)"
+        - pattern: ^log\..*$
+          pkg: ^log$
+          msg: "use log/slog with the *Context methods so trace IDs are attached"
+        - pattern: ^print(ln)?$
+          msg: "log with slog's *Context methods"
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
+    sloglint:
+      context: scope
+      static-msg: true
+      key-naming-case: snake
+    revive:
+      rules:
+        - name: context-as-argument
+        - name: exported
+        - name: error-return
+        - name: error-naming
+        - name: unused-parameter
+        - name: var-naming
+    depguard:
+      rules:
+        features-isolated:
+          list-mode: lax
+          files: ["**/internal/features/**", "!**/*_test.go"]
+          deny:
+            - pkg: github.com/raipod/lemma/internal/features
+              desc: features must not import other features (shared code belongs in internal/platform, or pass data in internal/app)
+        features-no-pgx:
+          list-mode: lax
+          files: ["**/internal/features/**"]
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: "features talk to Postgres only through db.Querier (add a query to db/queries/*.sql); use postgres.IsNotFound / postgres.IsUniqueViolation for errors and postgres.WithTx for transactions"
+        features-no-app:
+          list-mode: lax
+          files: ["**/internal/features/**", "**/internal/platform/**"]
+          deny:
+            - pkg: github.com/raipod/lemma/internal/app
+              desc: internal/app is wiring only; dependencies flow app -> features -> platform
+        platform-no-features:
+          list-mode: lax
+          files: ["**/internal/platform/**"]
+          deny:
+            - pkg: github.com/raipod/lemma/internal/features
+              desc: platform must not import features
+        cmd-only-app:
+          list-mode: strict
+          files: ["**/cmd/**"]
+          allow:
+            - $gostd
+            - github.com/raipod/lemma/internal/app
+        only-redis-pkg:
+          list-mode: lax
+          files: ["!**/internal/platform/redis/**"]
+          deny:
+            - pkg: github.com/redis/go-redis
+              desc: only internal/platform/redis may import go-redis; use redis.Cache[T]
+        only-storage-pkg:
+          list-mode: lax
+          files: ["!**/internal/platform/storage/**"]
+          deny:
+            - pkg: github.com/aws/aws-sdk-go-v2/service/s3
+              desc: only internal/platform/storage may import the S3 client
+        no-aws-v1:
+          list-mode: lax
+          deny:
+            - pkg: github.com/aws/aws-sdk-go/
+              desc: AWS SDK v1 is deprecated; use aws-sdk-go-v2
+  exclusions:
+    generated: strict
+    paths:
+      - internal/db
+    rules:
+      - path: _test\.go
+        linters: [gosec, wrapcheck, gochecknoglobals]
+      - path: cmd/
+        linters: [forbidigo]
+        text: "panic|context"
+      - path: internal/testutil/
+        linters: [wrapcheck]
+      - path: internal/testutil/
+        linters: [forbidigo]
+        text: "context\\.Background"
+      - path: internal/platform/httpx/
+        linters: [forbidigo]
+        text: "huma\\.Register"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    paths:
+      - internal/db
