@@ -66,7 +66,7 @@ Imports flow `app -> features -> platform`. A feature never imports another feat
 | Command | What it does |
 |---|---|
 | `make check` | The full gate: lint, generated-file check, tests on real Postgres/Redis/MinIO containers. **Done means this passes.** |
-| `make watch` / `make dev` | Run the API locally with / without hot reload |
+| `make watch` / `make dev` | Run the API locally with / without hot reload; Ctrl-C stops the API, then the infra containers (data kept) |
 | `make smoke` | Drive a running API (`BASE_URL`, default `http://localhost:8080`) and save request/response evidence |
 | `make generate` | Regenerate `internal/db`, `api/openapi.yaml`, `FEATURES.md` |
 | `make new-feature name=orders entity=Order` | Scaffold a feature from the template |

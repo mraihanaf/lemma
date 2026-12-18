@@ -89,14 +89,18 @@ infra-up: ## Start local Postgres and Redis (compose.yaml)
 infra-down: ## Stop local infra and drop its volumes
 	docker compose down -v
 
+# Run $(1) in the foreground; when it exits (Ctrl-C included) stop the compose services, keeping their data.
+stop-infra-after = trap 'echo "stopping local infra"; docker compose stop' EXIT; trap : INT TERM; $(1)
+
 .PHONY: dev
-dev: infra-up migrate-up run ## Start infra, migrate and run the API once
+dev: infra-up migrate-up build ## Start infra, migrate and run the API once; Ctrl-C also stops infra
+	@$(call stop-infra-after,$(BIN)/api serve)
 
 .PHONY: watch
-watch: infra-up migrate-up ## Start infra, migrate and run the API with hot reload (air)
+watch: infra-up migrate-up ## Start infra, migrate and run the API with hot reload (air); Ctrl-C also stops infra
 	@test -x $(AIR) || { echo "air not found: run make tools"; exit 1; }
 	@port=$${HTTP_ADDR##*:}; ! (exec 3<>/dev/tcp/127.0.0.1/$$port) 2>/dev/null || { echo "port $$port is already in use: stop the other server or run make watch HTTP_ADDR=:<port>"; exit 1; }
-	$(AIR)
+	@$(call stop-infra-after,$(AIR))
 
 .PHONY: smoke
 smoke: ## Drive a running API (BASE_URL) and save evidence to .evidence/
@@ -137,5 +141,5 @@ build: ## Compile the API binary to ./bin/api
 	go build -o $(BIN)/api ./cmd/api
 
 .PHONY: run
-run: ## Start the API
-	go run ./cmd/api serve
+run: build ## Start the API
+	$(BIN)/api serve
