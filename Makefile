@@ -9,8 +9,17 @@ NILAWAY_VERSION       := v0.0.0-20261207123437-be94db5d41cc
 AIR_VERSION           := v1.67.7
 TLA_JAR               := $(BIN)/tla2tools-1.7.4.jar
 
+SQLC          := $(BIN)/sqlc
+ATLAS         := $(BIN)/atlas
+GOLANGCI_LINT := $(BIN)/golangci-lint
+NILAWAY       := $(BIN)/nilaway
+AIR           := $(BIN)/air
+
 -include .env
 export
+
+.env:
+	cp .env.example .env
 
 .DEFAULT_GOAL := help
 
@@ -30,24 +39,25 @@ tools: ## Install pinned sqlc, atlas, golangci-lint, nilaway, air into ./bin
 
 .PHONY: generate
 generate: ## Regenerate internal/db, api/openapi.yaml and FEATURES.md
-	sqlc generate
+	$(SQLC) generate
 	go run ./cmd/api openapi > api/openapi.yaml.tmp && mv api/openapi.yaml.tmp api/openapi.yaml
 	go run ./cmd/api features > FEATURES.md.tmp && mv FEATURES.md.tmp FEATURES.md
 
 .PHONY: check-generated
 check-generated: ## Fail if generated files are stale (no git needed)
-	@sqlc diff || { echo "internal/db is stale: run make generate"; exit 1; }
+	@$(SQLC) diff || { echo "internal/db is stale: run make generate"; exit 1; }
 	@go run ./cmd/api openapi | diff -u api/openapi.yaml - || { echo "api/openapi.yaml is stale: run make generate"; exit 1; }
 	@go run ./cmd/api features | diff -u FEATURES.md - || { echo "FEATURES.md is stale: run make generate"; exit 1; }
 
 .PHONY: lint
 lint: ## golangci-lint + nilaway + go mod tidy check
-	golangci-lint run ./...
-	nilaway -test=false -include-pkgs="github.com/raipod/lemma" -exclude-file-docstrings="Code generated" ./...
+	$(GOLANGCI_LINT) run ./...
+	$(NILAWAY) -test=false -include-pkgs="github.com/raipod/lemma" -exclude-file-docstrings="Code generated" ./...
 	@go mod tidy -diff || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
 
 .PHONY: test
 test: ## go test -race ./... (needs Docker)
+	@docker ps >/dev/null || { echo "Docker is not reachable (stopped or paused?): start or unpause Docker Desktop"; exit 1; }
 	TESTCONTAINERS_RYUK_CONTAINER_PRIVILEGED=true go test -race ./...
 
 .PHONY: check
@@ -55,6 +65,7 @@ check: lint check-generated test ## Full gate: done means this passes
 
 .PHONY: tla
 tla: ## Model-check specs/<Spec>.<name>.cfg: *.fail.cfg must find a violation, the rest must pass
+	@java -version >/dev/null 2>&1 || { echo "java not found: install a JDK 11+ (e.g. brew install openjdk) and put it on PATH"; exit 1; }
 	@for cfg in specs/*.cfg; do \
 	  base=$$(basename $$cfg); spec=specs/$${base%%.*}.tla; \
 	  out=$$(java -XX:+UseParallelGC -cp $(TLA_JAR) tlc2.TLC -deadlock -workers auto -metadir $$(mktemp -d) -config $$cfg $$spec 2>&1); \
@@ -71,6 +82,7 @@ verify: check tla ## check + model checking
 
 .PHONY: infra-up
 infra-up: ## Start local Postgres and Redis (compose.yaml)
+	@docker ps >/dev/null || { echo "Docker is not reachable (stopped or paused?): start or unpause Docker Desktop"; exit 1; }
 	docker compose up -d --wait
 
 .PHONY: infra-down
@@ -82,9 +94,9 @@ dev: infra-up migrate-up run ## Start infra, migrate and run the API once
 
 .PHONY: watch
 watch: infra-up migrate-up ## Start infra, migrate and run the API with hot reload (air)
-	@command -v air >/dev/null || { echo "air not found: run make tools"; exit 1; }
+	@test -x $(AIR) || { echo "air not found: run make tools"; exit 1; }
 	@port=$${HTTP_ADDR##*:}; ! (exec 3<>/dev/tcp/127.0.0.1/$$port) 2>/dev/null || { echo "port $$port is already in use: stop the other server or run make watch HTTP_ADDR=:<port>"; exit 1; }
-	air
+	$(AIR)
 
 .PHONY: smoke
 smoke: ## Drive a running API (BASE_URL) and save evidence to .evidence/
@@ -105,19 +117,19 @@ new-feature: ## Scaffold a feature: make new-feature name=orders entity=Order (e
 .PHONY: migrate-diff
 migrate-diff: ## Create a migration from db/schema.sql: make migrate-diff name=add_x
 	@test -n "$(name)" || { echo "usage: make migrate-diff name=<change>"; exit 1; }
-	atlas migrate diff $(name) --env local
+	$(ATLAS) migrate diff $(name) --env local
 
 .PHONY: migrate-up
 migrate-up: ## Apply migrations to DATABASE_URL
-	atlas migrate apply --env local
+	$(ATLAS) migrate apply --env local
 
 .PHONY: migrate-lint
 migrate-lint: ## Validate migrations and fail if schema.sql is ahead of them
-	atlas migrate validate --env local
-	atlas migrate lint --env local --latest 1
-	@out=$$(atlas migrate diff __stale_check --env local 2>&1); \
+	$(ATLAS) migrate validate --env local
+	$(ATLAS) migrate lint --env local --latest 1
+	@out=$$($(ATLAS) migrate diff __stale_check --env local 2>&1); \
 	  if echo "$$out" | grep -q "synced with the desired state"; then exit 0; fi; \
-	  rm -f db/migrations/*__stale_check.sql; atlas migrate hash --env local >/dev/null 2>&1; \
+	  rm -f db/migrations/*__stale_check.sql; $(ATLAS) migrate hash --env local >/dev/null 2>&1; \
 	  echo "$$out"; echo "db/schema.sql is ahead of db/migrations: run make migrate-diff name=<change>"; exit 1
 
 .PHONY: build
